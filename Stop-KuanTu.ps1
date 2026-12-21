@@ -20,19 +20,23 @@ if ($null -ne $task) {
 }
 
 $stopped = 0
-$daemonPath = Join-Path $PSScriptRoot 'AutoDialer.ps1'
-$daemonPattern = '-File\s+"?' + [regex]::Escape($daemonPath) + '"?\s*$'
-$processes = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object {
-        $_.CommandLine -and
-        $_.CommandLine -match $daemonPattern -and
-        $_.ProcessId -ne $PID
-    }
-
-foreach ($process in $processes) {
-    Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
-    if (-not (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue)) {
-        $stopped++
+$pidFile = Join-Path $PSScriptRoot 'run\autodialer.pid'
+if (Test-Path -LiteralPath $pidFile) {
+    $daemonPid = 0
+    $rawPid = (Get-Content -LiteralPath $pidFile -Raw -ErrorAction SilentlyContinue)
+    if ($rawPid -and [int]::TryParse($rawPid.Trim(), [ref]$daemonPid) -and $daemonPid -gt 0) {
+        $daemon = Get-Process -Id $daemonPid -ErrorAction SilentlyContinue
+        if ($null -ne $daemon -and $daemon.ProcessName -eq 'powershell') {
+            Stop-Process -Id $daemonPid -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 300
+            if (-not (Get-Process -Id $daemonPid -ErrorAction SilentlyContinue)) {
+                $stopped = 1
+                Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+            }
+        }
+        elseif ($null -eq $daemon) {
+            Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 

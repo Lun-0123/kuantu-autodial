@@ -860,15 +860,33 @@ namespace AutoDialerSetup
             try
             {
                 SetBusy(true, "正在停止后台拨号并移除自启…");
-                ProcessResult result = RunPowerShell(stopScript, "");
-                if (result.ExitCode != 0)
-                {
-                    SetBusy(false, "停止失败。");
-                    ShowError("停止失败：\r\n" + Tail(result.Output + "\r\n" + result.Error, 4000));
-                    return;
-                }
+                Task.Factory.StartNew(() => RunPowerShell(stopScript, ""))
+                    .ContinueWith(task =>
+                    {
+                        try
+                        {
+                            if (task.IsFaulted)
+                            {
+                                throw task.Exception.GetBaseException();
+                            }
 
-                Close();
+                            ProcessResult result = task.Result;
+                            if (result.ExitCode != 0)
+                            {
+                                SetBusy(false, "停止失败。");
+                                ShowError("停止失败：\r\n" + Tail(result.Output + "\r\n" + result.Error, 4000));
+                                return;
+                            }
+
+                            SetBusy(false, "已停止。");
+                            Close();
+                        }
+                        catch (Exception ex)
+                        {
+                            SetBusy(false, "停止失败。");
+                            ShowError("停止时发生错误：" + ex.Message);
+                        }
+                    }, TaskScheduler.FromCurrentSynchronizationContext());
             }
             catch (Exception ex)
             {
@@ -1069,7 +1087,7 @@ namespace AutoDialerSetup
             if (_busy)
             {
                 e.Cancel = true;
-                MessageBox.Show(this, "正在配置，请稍候 ...", "宽途",
+                MessageBox.Show(this, "正在停止或配置，请稍候 ...", "宽途",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
